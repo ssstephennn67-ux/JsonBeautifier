@@ -171,6 +171,52 @@ function updateToolbarPostParseVisibility() {
   toolbarPostParseEl?.classList.toggle("visible", rootNodeEl !== null);
 }
 
+function getNodeToggle(node) {
+  return node?.querySelector(":scope > .node-row > .toggle") ?? null;
+}
+
+function setNodeCollapsed(node, collapsed) {
+  if (!node) return;
+  node.classList.toggle("collapsed", collapsed);
+  const toggle = getNodeToggle(node);
+  if (toggle) toggle.textContent = collapsed ? "▶" : "▼";
+}
+
+function setSubtreeCollapsed(node, collapsed, includeSelf = true) {
+  if (!node) return;
+  if (includeSelf) setNodeCollapsed(node, collapsed);
+  node.querySelectorAll(".node").forEach((child) => setNodeCollapsed(child, collapsed));
+}
+
+function getCollapsibleDescendants(node) {
+  return Array.from(node.querySelectorAll(".node")).filter((child) => getNodeToggle(child));
+}
+
+function shouldShowExpand(arrayNode) {
+  if (!arrayNode) return false;
+  if (arrayNode.classList.contains("collapsed")) return true;
+  const descendants = getCollapsibleDescendants(arrayNode);
+  return descendants.length > 0 && descendants.every((child) => child.classList.contains("collapsed"));
+}
+
+function updateCollapseButton(btn, arrayNode) {
+  if (!btn || !arrayNode) return;
+  const txt = strings[currentLang] || strings.zh;
+  const expand = shouldShowExpand(arrayNode);
+  btn.innerHTML = expand
+    ? `<span class="btn-icon">▶</span><span>${txt.expandArray}</span>`
+    : `<span class="btn-icon">▼</span><span>${txt.collapseArray}</span>`;
+}
+
+function syncAllCollapseButtons(root = rootNodeEl) {
+  if (!root) return;
+  const nodes = [root, ...root.querySelectorAll(".node")];
+  nodes.forEach((node) => {
+    const btn = node.querySelector(":scope > .node-row .array-collapse-children-btn");
+    if (btn) updateCollapseButton(btn, node);
+  });
+}
+
 // 渲染節點
 function createNode(key, value, isRoot = false) {
   const container = document.createElement("div");
@@ -191,9 +237,8 @@ function createNode(key, value, isRoot = false) {
     row.appendChild(toggle);
     row.onclick = (e) => {
       if (e.target.closest("button")) return;
-      const isCollapsed = container.classList.toggle("collapsed");
-      const t = row.querySelector(".toggle");
-      if (t) t.textContent = isCollapsed ? "▶" : "▼";
+      setNodeCollapsed(container, !container.classList.contains("collapsed"));
+      syncAllCollapseButtons();
     };
   } else {
     const spacer = document.createElement("span");
@@ -297,30 +342,8 @@ function createNode(key, value, isRoot = false) {
       collapseChildrenBtn.innerHTML = `<span class="btn-icon">▼</span><span>${t2.collapseArray}</span>`;
       collapseChildrenBtn.onclick = (e) => {
         e.stopPropagation();
-        const nodes = body.querySelectorAll(".node");
-        const allChildrenCollapsed = Array.from(nodes).every(n => n.classList.contains("collapsed"));
-        const txt = strings[currentLang] || strings.zh;
-        if (allChildrenCollapsed) {
-          container.classList.remove("collapsed");
-          const rowToggle = row.querySelector(".toggle");
-          if (rowToggle) rowToggle.textContent = "▼";
-          nodes.forEach(node => {
-            node.classList.remove("collapsed");
-            const t = node.querySelector(".toggle");
-            if (t) t.textContent = "▼";
-          });
-          collapseChildrenBtn.innerHTML = `<span class="btn-icon">▼</span><span>${txt.collapseArray}</span>`;
-        } else {
-          nodes.forEach(node => {
-            node.classList.add("collapsed");
-            const t = node.querySelector(".toggle");
-            if (t) t.textContent = "▶";
-          });
-          container.classList.add("collapsed");
-          const rowToggle = row.querySelector(".toggle");
-          if (rowToggle) rowToggle.textContent = "▶";
-          collapseChildrenBtn.innerHTML = `<span class="btn-icon">▶</span><span>${txt.expandArray}</span>`;
-        }
+        setSubtreeCollapsed(container, !shouldShowExpand(container), true);
+        syncAllCollapseButtons();
       };
 
       btnGroup.appendChild(filterBtn);
@@ -448,8 +471,7 @@ arrayFilterConfirmBtn.onclick = () => {
   arrayFilterBackdrop.classList.remove("open");
 
   const nodeEl = bodyContainer.parentElement;
-  const filterBtn = nodeEl?.querySelector(".array-filter-btn");
-  const collapseBtn = nodeEl?.querySelector(".array-collapse-children-btn");
+  const filterBtn = nodeEl?.querySelector(":scope > .node-row .array-filter-btn");
   const txt = strings[currentLang] || strings.zh;
   if (filterBtn && totalKeys > 0) {
     if (selectedKeys.length < totalKeys) {
@@ -460,10 +482,7 @@ arrayFilterConfirmBtn.onclick = () => {
       filterBtn.classList.remove("is-filtering");
     }
   }
-  if (collapseBtn) {
-    const txt = strings[currentLang] || strings.zh;
-    collapseBtn.innerHTML = `<span class="btn-icon">▼</span><span>${txt.collapseArray}</span>`;
-  }
+  syncAllCollapseButtons();
 };
 
 arrayFilterCancelBtn.onclick = () => arrayFilterBackdrop.classList.remove("open");
@@ -471,28 +490,15 @@ arrayFilterCancelBtn.onclick = () => arrayFilterBackdrop.classList.remove("open"
 // 全部展開 / 全部收合 / 收合子節點
 function setAllExpanded(expand) {
   if (!rootNodeEl) return;
-  rootNodeEl.querySelectorAll(".node").forEach((node) => {
-    if (expand) {
-      node.classList.remove("collapsed");
-      const t = node.querySelector(".toggle");
-      if (t) t.textContent = "▼";
-    } else {
-      node.classList.add("collapsed");
-      const t = node.querySelector(".toggle");
-      if (t) t.textContent = "▶";
-    }
-  });
+  setSubtreeCollapsed(rootNodeEl, !expand, true);
+  syncAllCollapseButtons();
 }
 
 function collapseAllChildrenOnly() {
   if (!rootNodeEl) return;
-  const nodes = rootNodeEl.querySelectorAll(".node");
-  nodes.forEach((node, i) => {
-    if (i === 0) return;
-    node.classList.add("collapsed");
-    const t = node.querySelector(".toggle");
-    if (t) t.textContent = "▶";
-  });
+  setSubtreeCollapsed(rootNodeEl, true, false);
+  setNodeCollapsed(rootNodeEl, false);
+  syncAllCollapseButtons();
 }
 
 function clearFilterStorage() {
